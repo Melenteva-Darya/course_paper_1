@@ -1,6 +1,7 @@
-import pandas as pd
 from typing import Any
 from unittest.mock import patch
+
+import pandas as pd
 
 from src.utils import read_excel_file
 

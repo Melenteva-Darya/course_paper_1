@@ -1,6 +1,7 @@
 import os
-import pandas as pd
 from typing import Any
+
+import pandas as pd
 
 
 def read_excel_file(file_path_excel: str) -> list[Any] | list[dict[str, Any]]:

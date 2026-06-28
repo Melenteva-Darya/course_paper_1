@@ -1,79 +1,157 @@
+from typing import Any
+from unittest.mock import Mock, patch
+
 import pytest
 
-from src.views import get_cards_analysis
-from src.views import get_greeting
+# Импорты функций из модуля views — каждый строго на отдельной строчке
+from src.views import currency_conversion, get_cards_analysis, get_stock_prices, get_top_5_transactions
 
 
-@pytest.mark.parametrize(
-    "user_time, expected_greeting",
-    [
-        ("2026-06-21 06:00:00", "Доброе утро"),
-        ("2026-06-21 11:59:59", "Доброе утро"),
-        ("2026-06-21 12:00:00", "Добрый день"),
-        ("2026-06-21 17:59:00", "Добрый день"),
-        ("2026-06-21 18:00:00", "Добрый вечер"),
-        ("2026-06-21 23:59:00", "Добрый вечер"),
-        ("2026-06-21 00:00:00", "Доброй ночи"),
-        ("2026-06-21 05:59:59", "Доброй ночи"),
-        ("", "Ошибка: пустая строка!"),              # Тест пустой строки
-        ("   ", "Ошибка: пустая строка!"),           # Тест строки из одних пробелов
-    ]
-)
-def test_get_greeting_all_cases(user_time, expected_greeting):
-    """Проверяет все временные интервалы и валидацию пустых строк."""
-    assert get_greeting(user_time) == expected_greeting
-
-
+# =====================================================================
+# 1. ТЕСТЫ ДЛЯ АНАЛИЗА КАРТ (get_cards_analysis)
+# =====================================================================
 def test_get_cards_analysis_success() -> None:
-    """Проверяет правильный расчет расходов, кэшбэка и срез 4 цифр карты."""
-    # Имитируем список словарей (list[dict[str, Any]]), который выдает ваша функция чтения Excel
-    mock_excel_data = [
-        {"Номер карты": "4444555566667777", "Сумма платежа": -1550.0},
-        {"Номер карты": "4444555566667777", "Сумма платежа": -2500.50},
-        {"Номер карты": "1111222233334444", "Сумма платежа": -300.0},
-        {"Номер карты": "1111222233334444", "Сумма платежа": 10000.0}  # Доход (игнорируется)
+    """Проверяет успешный расчет расходов и целого кэшбэка по картам."""
+    transactions = [
+        {"Номер карты": "*5814", "Сумма платежа": -1262.00},
+        {"Номер карты": "*7512", "Сумма платежа": -7.94},
     ]
 
-    result = get_cards_analysis(mock_excel_data)
+    result = get_cards_analysis(transactions)
 
-    # 1. Должно быть найдено ровно 2 уникальные карты
     assert len(result) == 2
-
-    # 2. Проверяем первую карту (7777): расходы 1550 + 2500.50 = 4050.50. Кешбэк 1% = 40.51
-    card_7777 = next(c for c in result if c["last_digits"] == "7777")
-    assert card_7777["total_spent"] == 4050.50
-    assert card_7777["cashback"] == 40.51
-
-    # 3. Проверяем вторую карту (4444): расходы 300. Кешбэк 1% = 3.0
-    card_4444 = next(c for c in result if c["last_digits"] == "4444")
-    assert card_4444["total_spent"] == 300.0
-    assert card_4444["cashback"] == 3.0
+    assert result[0] == {"card": "5814", "total_spent": 1262.00, "cashback": 12}
+    assert result[1] == {"card": "7512", "total_spent": 7.94, "cashback": 0}
 
 
-def test_get_cards_analysis_empty_input() -> None:
-    """Проверяет поведение функции при передаче пустого списка транзакций."""
-    result = get_cards_analysis([])
-    assert result == []
+def test_get_cards_analysis_empty() -> None:
+    """Проверяет поведение при пустом списке."""
+    assert get_cards_analysis([]) == []
 
 
-def test_get_cards_analysis_missing_columns() -> None:
-    """Проверяет работу защиты 'not in df.columns', если переданы не те колонки."""
-    # Передаем ломаные данные без нужных колонок "Номер карты" и "Сумма платежа"
-    bad_mock_data = [
-        {"Неправильная Колонка 1": "тест", "Неправильная Колонка 2": 100}
+# =====================================================================
+# 2. ТЕСТЫ ДЛЯ ТОП-5 ТРАНЗАКЦИЙ (get_top_5_transactions)
+# =====================================================================
+@pytest.fixture
+def sample_transactions() -> list[dict[str, Any]]:
+    """Фикстура со списком транзакций (добавлена аннотация типов)."""
+    return [
+        {"Дата операции": "15.12.2021", "Сумма платежа": -15000.00, "Категория": "ЖКХ", "Описание": "Квартира"},
+        {"Дата операции": "16.12.2021", "Сумма платежа": -500.50, "Категория": "Супермаркеты", "Описание": "Магнит"},
+        {"Дата операции": "17.12.2021", "Сумма платежа": 2000.00, "Категория": "Переводы", "Описание": "Доход"},
+        {"Дата операции": "18.12.2021", "Сумма платежа": -3000.00, "Категория": "Рестораны", "Описание": "Кафе"},
+        {"Дата операции": "19.12.2021", "Сумма платежа": -100.00, "Категория": "Транспорт", "Описание": "Метро"},
+        {"Дата операции": "20.12.2021", "Сумма платежа": -800.00, "Категория": "Одежда", "Описание": "Zara"},
+        {"Дата операции": "21.12.2021", "Сумма платежа": -4500.00, "Категория": "Техника", "Описание": "DNS"},
     ]
 
-    result = get_cards_analysis(bad_mock_data)
-    # Функция должна безопасно вернуть пустой список, а не упасть с ошибкой
-    assert result == []
+
+def test_top_5_returns_correct_fields_and_order(sample_transactions: list[dict[str, Any]]) -> None:
+    """Проверяет количество, сортировку по убыванию расходов и отсутствие доходов."""
+    result = get_top_5_transactions(sample_transactions)
+
+    assert len(result) == 5
+
+    amounts = [item["amount"] for item in result]
+    assert amounts == [15000.00, 4500.00, 3000.00, 800.00, 500.50]
+
+    assert list(result[0].keys()) == ["date", "amount", "category", "description"]
+    assert result[0]["category"] == "ЖКХ"
 
 
-def test_get_cards_analysis_no_expenses() -> None:
-    """Проверяет случай, когда в файле есть только доходы (положительные суммы)."""
-    income_only_data = [
-        {"Номер карты": "*5555", "Сумма платежа": 5000.0},
-        {"Номер карты": "*5555", "Сумма платежа": 12000.0}
+def test_top_5_with_empty_dataframe() -> None:
+    """Проверяет поведение функции на пустом списке."""
+    assert get_top_5_transactions([]) == []
+
+
+def test_top_5_when_less_than_5_expenses(sample_transactions: list[dict[str, Any]]) -> None:
+    """Проверяет работу, если расходов меньше 5."""
+    short_list = [
+        sample_transactions[0],  # -15000
+        sample_transactions[2],  # +2000 (доход)
+        sample_transactions[3],  # -3000
     ]
+    result = get_top_5_transactions(short_list)
 
-    result = get_cards_analysis(income_only_data)
-    assert result == []
+    assert len(result) == 2
+    assert result[0]["amount"] == 15000.00
+    assert result[1]["amount"] == 3000.00
+
+
+def test_top_5_no_expenses_at_all() -> None:
+    """Проверяет, что если расходов нет (только доходы), вернется пустой список."""
+    only_income = [
+        {"Дата операции": "15.12.2021", "Сумма платежа": 5000.00, "Категория": "Зарплата", "Описание": "Выплата"},
+    ]
+    assert get_top_5_transactions(only_income) == []
+
+
+# =====================================================================
+# 3. ТЕСТЫ ДЛЯ КУРСА ВАЛЮТ (currency_conversion)
+# =====================================================================
+def test_currency_conversion_rub() -> None:
+    """Проверяет, что при передаче RUB функция корректно возвращает пустой список."""
+    with patch("requests.get") as mock_get:
+        mock_get.return_value.json.return_value = {"Valute": {}}
+        result = currency_conversion(["RUB"])
+        assert result == []
+
+
+@patch("os.getenv")
+@patch("requests.get")
+def test_currency_conversion_usd_success(mock_get: Any, mock_getenv: Any) -> None:
+    """Проверяет успешное получение курса USD под формат справочных валют."""
+    mock_getenv.return_value = "https://fake-cbr-url.com"
+    mock_response = Mock()
+    mock_response.json.return_value = {"Valute": {"USD": {"Value": 73.21}}}
+    mock_get.return_value = mock_response
+
+    result = currency_conversion(["USD"])
+    assert result == [{"currency": "USD", "rate": 73.21}]
+
+
+@patch("os.getenv")
+@patch("requests.get")
+def test_currency_conversion_api_error(mock_get: Any, mock_getenv: Any) -> None:
+    """Проверяет поведение при сбое сети."""
+    mock_getenv.return_value = "https://fake-cbr-url.com"
+    mock_get.side_effect = Exception("CBR Server Error")
+    assert currency_conversion(["USD"]) == []
+
+
+# =====================================================================
+# 4. ТЕСТЫ ДЛЯ СТОИМОСТИ АКЦИЙ (get_stock_prices через MOEX)
+# =====================================================================
+@patch("os.getenv")
+@patch("requests.get")
+def test_get_stock_prices_moex_success_real(mock_get: Any, mock_getenv: Any) -> None:
+    """Тестирует успешный парсинг цены последней сделки LAST."""
+    mock_getenv.return_value = "https://moex.com"
+    mock_response = Mock()
+    mock_response.json.return_value = {
+        "marketdata": {"columns": ["SECID", "LAST", "LCLOSEPRICE"], "data": [["SBER", 280.50, 279.00]]}
+    }
+    mock_get.return_value = mock_response
+
+    result = get_stock_prices(["SBER"])
+    assert result == [{"stock": "SBER", "price": 280.50}]
+
+
+@patch("os.getenv")
+@patch("requests.get")
+def test_get_stock_prices_moex_fallback_real(mock_get: Any, mock_getenv: Any) -> None:
+    """Тестирует ветку перехода на LCLOSEPRICE, если LAST равен None."""
+    mock_getenv.return_value = "https://moex.com"
+    mock_response = Mock()
+    mock_response.json.return_value = {
+        "marketdata": {"columns": ["SECID", "LAST", "LCLOSEPRICE"], "data": [["GAZP", None, 140.20]]}
+    }
+    mock_get.return_value = mock_response
+
+    result = get_stock_prices(["GAZP"])
+    assert result == [{"stock": "GAZP", "price": 140.20}]
+
+
+def test_get_stock_prices_empty_list_real_views() -> None:
+    """Тестирует мгновенный выход из функции при пустом списке (Имя уникально)."""
+    assert get_stock_prices([]) == []

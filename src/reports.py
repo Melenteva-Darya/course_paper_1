@@ -1,9 +1,8 @@
 import functools
 from datetime import datetime
-from turtle import pd
-from typing import Any
-from typing import Callable
-from typing import Optional
+from typing import Any, Callable, Optional
+
+import pandas as pd
 
 
 def log(filename: Optional[str] = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -75,10 +74,7 @@ def spending_by_workday(transactions: pd.DataFrame, date: Optional[str] = None) 
 
     # Группируем и считаем среднее
     result_df = (
-        filtered_df.groupby("day_type")["amount"]
-        .mean()
-        .reset_index()
-        .rename(columns={"amount": "average_spending"})
+        filtered_df.groupby("day_type")["amount"].mean().reset_index().rename(columns={"amount": "average_spending"})
     )
 
     return result_df
